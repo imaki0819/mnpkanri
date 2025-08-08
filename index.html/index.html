@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MNP乗り換えタイミングチェックツール</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .modal-backdrop {
+            transition: opacity 0.3s ease;
+        }
+        .modal-content {
+            transition: transform 0.3s ease;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <div class="container mx-auto p-4 md:p-8 max-w-4xl">
+        <!-- Header -->
+        <header class="mb-8">
+            <h1 class="text-3xl font-bold text-gray-900 mb-2">MNP乗り換えタイミングチェックツール</h1>
+            <p class="text-gray-600">あなたの回線状況をリアルタイムで分析し、最適な乗り換えタイミングを提案します。</p>
+        </header>
+
+        <!-- Dashboard Stats -->
+        <section id="dashboard-stats" class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+            <div class="bg-white p-4 rounded-lg shadow-sm text-center">
+                <h2 class="text-sm font-medium text-gray-500">総回線数</h2>
+                <p id="total-lines" class="text-2xl font-bold">0</p>
+            </div>
+            <div class="bg-green-100 border border-green-200 p-4 rounded-lg shadow-sm text-center">
+                <h2 class="text-sm font-medium text-green-700">今すぐOK</h2>
+                <p id="ready-lines" class="text-2xl font-bold text-green-800">0</p>
+            </div>
+            <div class="bg-yellow-100 border border-yellow-200 p-4 rounded-lg shadow-sm text-center">
+                <h2 class="text-sm font-medium text-yellow-700">30日以内</h2>
+                <p id="approaching-lines" class="text-2xl font-bold text-yellow-800">0</p>
+            </div>
+            <div class="bg-blue-100 border border-blue-200 p-4 rounded-lg shadow-sm text-center">
+                <h2 class="text-sm font-medium text-blue-700">待機中</h2>
+                <p id="waiting-lines" class="text-2xl font-bold text-blue-800">0</p>
+            </div>
+        </section>
+        
+        <!-- Controls -->
+        <div class="flex justify-end mb-6">
+            <button id="add-line-btn" class="bg-indigo-600 text-white font-semibold py-2 px-4 rounded-lg shadow-md hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-opacity-75 transition">
+                ＋ 新規回線を追加
+            </button>
+        </div>
+
+        <!-- Lines List -->
+        <main id="lines-container" class="space-y-4">
+            <!-- JSで動的にカードが挿入されます -->
+        </main>
+    </div>
+
+    <!-- Add/Edit Modal -->
+    <div id="modal" class="fixed inset-0 bg-gray-900 bg-opacity-50 flex items-center justify-center p-4 modal-backdrop opacity-0 pointer-events-none">
+        <div class="bg-white rounded-lg shadow-xl w-full max-w-md p-6 modal-content transform scale-95">
+            <h2 id="modal-title" class="text-xl font-bold mb-6">新規回線を追加</h2>
+            <form id="line-form">
+                <input type="hidden" id="line-id">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div class="md:col-span-2">
+                        <label for="phone-number" class="block text-sm font-medium text-gray-700 mb-1">電話番号</label>
+                        <input type="tel" id="phone-number" class="w-full border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500" required>
+                    </div>
+                    <div>
+                        <label for="carrier" class="block text-sm font-medium text-gray-700 mb-1">契約キャリア</label>
+                        <select id="carrier" class="w-full border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500" required>
+                            <option value="" disabled selected>選択してください</option>
+                            <option value="ソフトバンク">ソフトバンク</option>
+                            <option value="ドコモ">ドコモ</option>
+                            <option value="au/UQ">au/UQ</option>
+                            <option value="ワイモバイル">ワイモバイル</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="contract-date" class="block text-sm font-medium text-gray-700 mb-1">契約日</label>
+                        <input type="date" id="contract-date" class="w-full border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500" required>
+                    </div>
+                    <div class="md:col-span-2">
+                        <label for="notes" class="block text-sm font-medium text-gray-700 mb-1">メモ (契約特典など)</label>
+                        <textarea id="notes" rows="3" class="w-full border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500"></textarea>
+                    </div>
+                </div>
+                <div class="flex justify-end items-center mt-6 space-x-4">
+                    <button type="button" id="delete-btn" class="text-sm text-red-600 hover:text-red-800 hidden">削除</button>
+                    <button type="button" id="cancel-btn" class="bg-gray-200 text-gray-800 font-semibold py-2 px-4 rounded-lg hover:bg-gray-300 transition">キャンセル</button>
+                    <button type="submit" class="bg-indigo-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-indigo-700 transition">保存</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    // DOM要素の取得
+    const addLineBtn = document.getElementById('add-line-btn');
+    const modal = document.getElementById('modal');
+    const modalBackdrop = modal.querySelector('.modal-backdrop');
+    const modalContent = modal.querySelector('.modal-content');
+    const cancelBtn = document.getElementById('cancel-btn');
+    const lineForm = document.getElementById('line-form');
+    const modalTitle = document.getElementById('modal-title');
+    const deleteBtn = document.getElementById('delete-btn');
+    const linesContainer = document.getElementById('lines-container');
+
+    // モーダルを開く関数
+    const openModal = () => {
+        modal.classList.remove('opacity-0', 'pointer-events-none');
+        modalContent.classList.remove('scale-95');
+    };
+
+    // モーダルを閉じる関数
+    const closeModal = () => {
+        modalContent.classList.add('scale-95');
+        modal.classList.add('opacity-0');
+        setTimeout(() => {
+            modal.classList.add('pointer-events-none');
+            lineForm.reset();
+            document.getElementById('line-id').value = '';
+            modalTitle.textContent = '新規回線を追加';
+            deleteBtn.classList.add('hidden');
+        }, 300);
+    };
+
+    // イベントリスナーの設定
+    addLineBtn.addEventListener('click', openModal);
+    cancelBtn.addEventListener('click', closeModal);
+    modal.addEventListener('click', (e) => {
+        if (e.target === modal) {
+            closeModal();
+        }
+    });
+
+    // ローカルストレージからデータを読み込む
+    const loadLines = () => {
+        const linesJSON = localStorage.getItem('mnpLines');
+        return linesJSON ? JSON.parse(linesJSON) : [];
+    };
+
+    // ローカルストレージにデータを保存する
+    const saveLines = (lines) => {
+        localStorage.setItem('mnpLines', JSON.stringify(lines));
+    };
+
+    // 回線リストのレンダリング
+    const renderLines = () => {
+        const lines = loadLines();
+        linesContainer.innerHTML = ''; // コンテナをクリア
+
+        const today = new Date();
+        today.setHours(0, 0, 0, 0); // 日付のみで比較するため時間をリセット
+
+        // 各回線のステータスを計算
+        const processedLines = lines.map(line => {
+            const contractDate = new Date(line.contractDate);
+            const mnpDate = new Date(contractDate);
+            
+            // キャリアに応じて維持期間を変更
+            let holdingPeriod = 214; // デフォルトは214日
+            if (line.carrier === 'ドコモ') {
+                holdingPeriod = 181; // ドコモの場合は181日
+            }
+            mnpDate.setDate(mnpDate.getDate() + holdingPeriod);
+            mnpDate.setHours(0, 0, 0, 0);
+
+            let status = 'waiting';
+            let statusText = '待機中';
+            let color = 'blue';
+            let priority = 3;
+
+            const diffDays = (mnpDate - today) / (1000 * 60 * 60 * 24);
+
+            if (diffDays <= 0) {
+                status = 'ready';
+                statusText = '今すぐ乗り換えOK';
+                color = 'green';
+                priority = 1;
+            } else if (diffDays <= 30) {
+                status = 'approaching';
+                statusText = `あと${Math.ceil(diffDays)}日`;
+                color = 'yellow';
+                priority = 2;
+            }
+            
+            return { ...line, mnpDate, status, statusText, color, priority };
+        });
+
+        // 優先度でソート (1: ready, 2: approaching, 3: waiting)
+        processedLines.sort((a, b) => a.priority - b.priority || a.mnpDate - b.mnpDate);
+        
+        if (processedLines.length === 0) {
+            linesContainer.innerHTML = `
+                <div class="text-center py-12 bg-white rounded-lg shadow-sm">
+                    <p class="text-gray-500">まだ回線が登録されていません。</p>
+                    <p class="text-gray-400 text-sm mt-2">右上の「新規回線を追加」ボタンから登録してください。</p>
+                </div>
+            `;
+        } else {
+            processedLines.forEach(line => {
+                const card = document.createElement('div');
+                card.className = `bg-white rounded-lg shadow-sm p-4 border-l-4 border-${line.color}-500 flex flex-col md:flex-row md:items-center justify-between space-y-4 md:space-y-0 md:space-x-4`;
+                card.innerHTML = `
+                    <div class="flex-grow">
+                        <div class="flex items-center space-x-3 mb-2">
+                            <p class="font-bold text-lg text-gray-900">${line.phoneNumber}</p>
+                            <span class="text-sm font-medium bg-gray-200 text-gray-700 px-2 py-0.5 rounded-full">${line.carrier}</span>
+                        </div>
+                        <p class="text-sm text-gray-600 break-all">${line.notes || 'メモはありません'}</p>
+                    </div>
+                    <div class="flex-shrink-0 grid grid-cols-2 md:grid-cols-1 gap-x-4 text-sm md:text-right">
+                        <div>
+                            <p class="text-gray-500">契約日</p>
+                            <p class="font-medium">${new Date(line.contractDate).toLocaleDateString('ja-JP')}</p>
+                        </div>
+                        <div>
+                            <p class="text-gray-500">次回MNP日(目安)</p>
+                            <p class="font-medium">${line.mnpDate.toLocaleDateString('ja-JP')}</p>
+                        </div>
+                    </div>
+                    <div class="flex-shrink-0 flex flex-col items-stretch md:items-end space-y-2">
+                        <div class="text-center font-bold text-${line.color}-700 bg-${line.color}-100 border border-${line.color}-200 px-3 py-1.5 rounded-md w-full">
+                            ${line.statusText}
+                        </div>
+                         <button data-id="${line.id}" class="edit-btn text-sm text-indigo-600 hover:text-indigo-800 text-right">編集</button>
+                    </div>
+                `;
+                linesContainer.appendChild(card);
+            });
+        }
+        
+        updateDashboardStats(processedLines);
+        
+        // 編集ボタンにイベントリスナーを追加
+        document.querySelectorAll('.edit-btn').forEach(button => {
+            button.addEventListener('click', (e) => {
+                const lineId = e.target.dataset.id;
+                const lines = loadLines();
+                const lineToEdit = lines.find(l => l.id === lineId);
+                if (lineToEdit) {
+                    document.getElementById('line-id').value = lineToEdit.id;
+                    document.getElementById('phone-number').value = lineToEdit.phoneNumber;
+                    document.getElementById('carrier').value = lineToEdit.carrier;
+                    document.getElementById('contract-date').value = lineToEdit.contractDate;
+                    document.getElementById('notes').value = lineToEdit.notes;
+                    modalTitle.textContent = '回線情報を編集';
+                    deleteBtn.classList.remove('hidden');
+                    openModal();
+                }
+            });
+        });
+    };
+
+    // ダッシュボードの統計情報を更新
+    const updateDashboardStats = (lines) => {
+        document.getElementById('total-lines').textContent = lines.length;
+        document.getElementById('ready-lines').textContent = lines.filter(l => l.status === 'ready').length;
+        document.getElementById('approaching-lines').textContent = lines.filter(l => l.status === 'approaching').length;
+        document.getElementById('waiting-lines').textContent = lines.filter(l => l.status === 'waiting').length;
+    };
+
+
+    // フォームの送信処理
+    lineForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const lines = loadLines();
+        const lineId = document.getElementById('line-id').value;
+
+        const lineData = {
+            id: lineId || Date.now().toString(), // 新規の場合はIDを生成
+            phoneNumber: document.getElementById('phone-number').value,
+            carrier: document.getElementById('carrier').value,
+            contractDate: document.getElementById('contract-date').value,
+            notes: document.getElementById('notes').value,
+        };
+        
+        if (lineId) {
+            // 編集の場合
+            const index = lines.findIndex(l => l.id === lineId);
+            lines[index] = lineData;
+        } else {
+            // 新規の場合
+            lines.push(lineData);
+        }
+
+        saveLines(lines);
+        renderLines();
+        closeModal();
+    });
+    
+    // 削除ボタンの処理
+    deleteBtn.addEventListener('click', () => {
+        const lineId = document.getElementById('line-id').value;
+        // confirm() はCanvas環境では動作しないため、ここでは常にtrueとして動作させます。
+        // 本番環境ではカスタムモーダル等での確認を推奨します。
+        let confirmed = true; 
+        if(confirmed) {
+            let lines = loadLines();
+            lines = lines.filter(l => l.id !== lineId);
+            saveLines(lines);
+            renderLines();
+            closeModal();
+        }
+    });
+
+    // 初期表示
+    renderLines();
+});
+</script>
+
+</body>
+</html>
